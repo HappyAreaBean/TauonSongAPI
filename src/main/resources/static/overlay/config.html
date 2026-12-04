@@ -12,6 +12,7 @@
       --text: #f1f5f9;
       --muted: #94a3b8;
       --accent: #1db954;
+      --danger: #f87171;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -65,6 +66,12 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
+    }
+
+    .inline-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
     }
 
     label {
@@ -222,6 +229,13 @@
       font-size: 11.5px;
       color: var(--muted);
     }
+
+    .status-msg {
+      font-size: 11.5px;
+      min-height: 16px;
+    }
+    .status-msg.ok { color: var(--accent); }
+    .status-msg.err { color: var(--danger); }
   </style>
 </head>
 <body>
@@ -230,6 +244,23 @@
   <div>
     <h1>Overlay Configurator</h1>
     <p class="subtitle">Customize your TauonSongAPI OBS widget</p>
+  </div>
+
+  <!-- Import Configuration -->
+  <div class="section">
+    <div class="section-title">Import Existing Config</div>
+    <div class="field">
+      <label>Paste OBS URL, Query String, or JSON</label>
+      <div class="inline-row">
+        <input
+                type="text"
+                id="importInput"
+                placeholder="file:///.../overlay.html?width=480px... or { ... }"
+        />
+        <button id="importBtn" type="button">Import</button>
+      </div>
+      <span id="importStatus" class="status-msg"></span>
+    </div>
   </div>
 
   <!-- API & Polling -->
@@ -429,6 +460,7 @@
     <label>Generated OBS Browser Source URL</label>
     <div class="url-row">
       <input type="text" id="outputUrl" readonly />
+      <button class="secondary" id="copyJsonBtn" type="button">Copy JSON</button>
       <button id="copyBtn" type="button">Copy URL</button>
     </div>
     <p class="hint" id="obsSizeHint">
@@ -469,7 +501,11 @@
   const previewFrame = document.getElementById("previewFrame");
   const outputUrlEl = document.getElementById("outputUrl");
   const copyBtn = document.getElementById("copyBtn");
+  const copyJsonBtn = document.getElementById("copyJsonBtn");
   const obsSizeHint = document.getElementById("obsSizeHint");
+  const importInput = document.getElementById("importInput");
+  const importBtn = document.getElementById("importBtn");
+  const importStatus = document.getElementById("importStatus");
 
   [
     ["titleColorPicker", "titleColor"],
@@ -495,7 +531,6 @@
   document.getElementById("fontPreset").addEventListener("change", (e) => {
     const stack = e.target.value;
     document.getElementById("font").value = stack;
-    // Auto-populate Google Fonts if a web font preset is chosen
     if (stack.includes("Poppins")) {
       document.getElementById("googleFont").value = "Poppins, Noto Sans TC";
     } else if (stack.includes("Space Grotesk")) {
@@ -507,6 +542,124 @@
     }
     updateConfig();
   });
+
+  function syncAuxiliaryControls() {
+    // Sync color pickers if text inputs contain valid 6-digit hex
+    [
+      ["titleColorPicker", "titleColor", "#ffffff"],
+      ["artistColorPicker", "artistColor", "#b8b8c2"],
+      ["progressColorPicker", "progressColor", "#1db954"],
+    ].forEach(([pickerId, textId, fallbackHex]) => {
+      const val = document.getElementById(textId).value.trim();
+      const hexMatch = val.match(/^#?([0-9a-fA-F]{6})$/);
+      document.getElementById(pickerId).value = hexMatch ? `#${hexMatch[1]}` : fallbackHex;
+    });
+
+    // Sync dropdown presets if current value matches an option
+    const fontSelect = document.getElementById("fontPreset");
+    const currentFont = document.getElementById("font").value;
+    const fontOpt = Array.from(fontSelect.options).find((o) => o.value === currentFont);
+    if (fontOpt) fontSelect.value = currentFont;
+
+    const shadowSelect = document.getElementById("shadowPreset");
+    const currentShadow = document.getElementById("shadow").value;
+    const shadowOpt = Array.from(shadowSelect.options).find((o) => o.value === currentShadow);
+    if (shadowOpt) shadowSelect.value = currentShadow;
+  }
+
+  function resetToDefaults(skipUpdate = false) {
+    for (const [key, defaultVal] of Object.entries(DEFAULTS)) {
+      const el = document.getElementById(key);
+      if (!el) continue;
+      if (el.type === "checkbox") el.checked = defaultVal;
+      else el.value = defaultVal;
+    }
+    document.getElementById("fontPreset").selectedIndex = 0;
+    document.getElementById("shadowPreset").selectedIndex = 0;
+    syncAuxiliaryControls();
+    if (!skipUpdate) updateConfig();
+  }
+
+  function parseImportedInput(raw) {
+    const text = raw.trim();
+    if (!text) throw new Error("Paste an OBS URL, query string, or JSON config first.");
+
+    // 1. JSON format
+    if (text.startsWith("{")) {
+      const parsed = JSON.parse(text);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Invalid JSON object.");
+      }
+      return parsed;
+    }
+
+    // 2. Full URL or query string
+    let queryString = "";
+    if (text.includes("?")) {
+      queryString = text.slice(text.indexOf("?") + 1);
+    } else if (text.includes("=")) {
+      queryString = text;
+    } else {
+      throw new Error("Input must be an overlay URL with parameters or a JSON object.");
+    }
+
+    const searchParams = new URLSearchParams(queryString);
+    const result = {};
+    for (const [k, v] of searchParams.entries()) {
+      if (k === "demo") continue;
+      result[k] = v;
+    }
+    return result;
+  }
+
+  function importConfiguration() {
+    try {
+      const imported = parseImportedInput(importInput.value);
+
+      // Normalize legacy aliases
+      if ("accent" in imported && !("progressColor" in imported)) {
+        imported.progressColor = imported.accent;
+      }
+      if (imported.animateTrackChange === "false" || imported.animateTrackChange === false) {
+        imported.trackAnim = "none";
+      }
+
+      // Start clean from defaults so omitted options revert properly
+      resetToDefaults(true);
+
+      let appliedCount = 0;
+      for (const [key, defaultVal] of Object.entries(DEFAULTS)) {
+        if (!(key in imported)) continue;
+        const el = document.getElementById(key);
+        if (!el) continue;
+
+        const incoming = imported[key];
+        if (el.type === "checkbox") {
+          el.checked = incoming === true || String(incoming).toLowerCase() === "true";
+        } else {
+          el.value = String(incoming);
+        }
+        appliedCount++;
+      }
+
+      // Auto-disable dynamic bar color if a custom progressColor was imported without explicit dynamicColor
+      if (imported.progressColor && !("dynamicColor" in imported)) {
+        document.getElementById("dynamicColor").checked = false;
+      }
+
+      syncAuxiliaryControls();
+      updateConfig();
+
+      importStatus.className = "status-msg ok";
+      importStatus.textContent =
+        appliedCount > 0
+          ? `Imported ${appliedCount} setting${appliedCount === 1 ? "" : "s"}.`
+          : "Loaded default configuration (no custom overrides found).";
+    } catch (err) {
+      importStatus.className = "status-msg err";
+      importStatus.textContent = err.message || "Could not parse configuration.";
+    }
+  }
 
   function buildQueryParams(includeDemo) {
     const params = new URLSearchParams();
@@ -530,6 +683,20 @@
     return params.toString();
   }
 
+  function buildJsonExport() {
+    const obj = {};
+    for (const [key, defaultVal] of Object.entries(DEFAULTS)) {
+      const el = document.getElementById(key);
+      if (!el) continue;
+      if (el.type === "checkbox") {
+        if (el.checked !== defaultVal) obj[key] = el.checked;
+      } else if (el.value !== "" && el.value !== defaultVal) {
+        obj[key] = el.value;
+      }
+    }
+    return JSON.stringify(obj, null, 2);
+  }
+
   function updateConfig() {
     const baseOverlayUrl = new URL("overlay.html", window.location.href).href;
 
@@ -543,8 +710,23 @@
     obsSizeHint.innerHTML = `Recommended OBS Browser Source size: <strong>Width ${numericWidth + 50}</strong> × <strong>Height 150</strong>. Paste this URL into OBS (uncheck "Local file").`;
   }
 
+  importBtn.addEventListener("click", importConfiguration);
+  importInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      importConfiguration();
+    }
+  });
+
   document.querySelectorAll(".sidebar input, .sidebar select").forEach((el) => {
-    if (el.type === "color" || el.id === "shadowPreset" || el.id === "fontPreset") return;
+    if (
+      el.type === "color" ||
+      el.id === "shadowPreset" ||
+      el.id === "fontPreset" ||
+      el.id === "importInput"
+    ) {
+      return;
+    }
     el.addEventListener("input", updateConfig);
     el.addEventListener("change", updateConfig);
   });
@@ -563,16 +745,16 @@
     setTimeout(() => (copyBtn.textContent = "Copy URL"), 1500);
   });
 
+  copyJsonBtn.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(buildJsonExport());
+    copyJsonBtn.textContent = "Copied!";
+    setTimeout(() => (copyJsonBtn.textContent = "Copy JSON"), 1500);
+  });
+
   document.getElementById("resetBtn").addEventListener("click", () => {
-    for (const [key, defaultVal] of Object.entries(DEFAULTS)) {
-      const el = document.getElementById(key);
-      if (!el) continue;
-      if (el.type === "checkbox") el.checked = defaultVal;
-      else el.value = defaultVal;
-    }
-    document.getElementById("fontPreset").selectedIndex = 0;
-    document.getElementById("shadowPreset").selectedIndex = 0;
-    updateConfig();
+    importInput.value = "";
+    importStatus.textContent = "";
+    resetToDefaults(false);
   });
 
   updateConfig();
