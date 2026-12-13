@@ -435,6 +435,7 @@
     showProgressBar: params.get("showProgressBar") !== "false",
     showTimestamps: params.get("showTime") !== "false",
     trackAnimation: params.get("trackAnim") || defaultAnim,
+    artLoadTimeoutMs: Math.max(0, Number(params.get("artTimeout")) || 2000),
 
     // Custom Fonts
     fontFamily: params.get("font") || null,
@@ -573,9 +574,16 @@
     applyFillPaint(progressFillEl, "--default-accent", CONFIG.progressColor);
   }
 
-  let currentTrackKey = "";
+  let pendingTrackKey = "";
+  let committedTrackKey = "";
   let currentArtUrl = "";
+  let pendingArtUrl = "";
+  let latestTransitionId = 0;
+  let latestArtUpdateId = 0;
+  let latestTrackSnapshot = null;
+
   let isPlaying = false;
+  let lastShouldShow = false;
   let baseProgressMs = 0;
   let durationMs = 0;
   let lastSyncTimestamp = performance.now();
@@ -615,7 +623,7 @@
   }
 
   async function extractAndApplyProgressColor(imgEl) {
-    if (!CONFIG.dynamicProgressColor || typeof Vibrant === "undefined") {
+    if (!CONFIG.dynamicProgressColor || typeof Vibrant === "undefined" || !imgEl) {
       resetProgressColor();
       return;
     }
@@ -670,12 +678,64 @@
     });
   }
 
-  function updateArtwork(url) {
-    if (url === currentArtUrl) return;
-    currentArtUrl = url || "";
+  // Offscreen image loader + pixel decode so cover art is ready before animating
+  function loadImageElement(url, useCors) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      if (useCors) img.crossOrigin = "anonymous";
+      img.onload = async () => {
+        if (typeof img.decode === "function") {
+          try {
+            await img.decode();
+          } catch (_) {
+            // Ignore decode errors if image already loaded
+          }
+        }
+        resolve(img);
+      };
+      img.onerror = () => reject(new Error("Image load failed"));
+      img.src = url;
+    });
+  }
 
-    if (!currentArtUrl) {
+  async function preloadArtwork(url, timeoutMs) {
+    if (!url) {
+      return { status: "empty", url: "", img: null, cors: false };
+    }
+
+    if (url === currentArtUrl && albumArtEl.complete && albumArtEl.naturalWidth > 0) {
+      return { status: "loaded", url, img: albumArtEl, cors: true };
+    }
+
+    const loadPromise = loadImageElement(url, true)
+      .then((img) => ({ status: "loaded", url, img, cors: true }))
+      .catch(() =>
+        loadImageElement(url, false)
+          .then((img) => ({ status: "loaded", url, img, cors: false }))
+          .catch(() => ({ status: "error", url, img: null, cors: false }))
+      );
+
+    if (!timeoutMs || timeoutMs <= 0) {
+      return loadPromise;
+    }
+
+    const timeoutPromise = new Promise((resolve) => {
+      setTimeout(() => resolve({ status: "timeout", url, img: null, cors: false }), timeoutMs);
+    });
+
+    return Promise.race([loadPromise, timeoutPromise]);
+  }
+
+  function applyPreloadedArtwork(result) {
+    const url = result && result.url ? result.url : "";
+    currentArtUrl = url;
+    pendingArtUrl = url;
+
+    if (!url || result.status === "empty" || result.status === "error") {
+      albumArtEl.onload = null;
+      albumArtEl.onerror = null;
       albumArtEl.style.display = "none";
+      albumArtEl.removeAttribute("src");
       artPlaceholderEl.style.display = "block";
       bgArtImgEl.style.display = "none";
       bgArtImgEl.removeAttribute("src");
@@ -683,31 +743,70 @@
       return;
     }
 
+    if (result.status === "loaded") {
+      // Already decoded in browser cache — swaps synchronously on this paint frame
+      albumArtEl.onload = null;
+      albumArtEl.onerror = null;
+      albumArtEl.src = url;
+      albumArtEl.style.display = "block";
+      artPlaceholderEl.style.display = "none";
+
+      if (CONFIG.useAlbumArtBg) {
+        bgArtImgEl.src = url;
+        bgArtImgEl.style.display = "block";
+      }
+
+      if (result.cors && result.img) {
+        extractAndApplyProgressColor(result.img);
+      } else {
+        resetProgressColor();
+      }
+      return;
+    }
+
+    // Timed out while still downloading: show placeholder until slow image finishes
+    albumArtEl.style.display = "none";
+    artPlaceholderEl.style.display = "block";
+    bgArtImgEl.style.display = "none";
+    resetProgressColor();
+
     albumArtEl.onload = () => {
+      if (currentArtUrl !== url) return;
       albumArtEl.style.display = "block";
       artPlaceholderEl.style.display = "none";
       if (CONFIG.useAlbumArtBg) {
-        bgArtImgEl.src = currentArtUrl;
+        bgArtImgEl.src = url;
         bgArtImgEl.style.display = "block";
       }
       extractAndApplyProgressColor(albumArtEl);
     };
     albumArtEl.onerror = () => {
+      if (currentArtUrl !== url) return;
       albumArtEl.style.display = "none";
       artPlaceholderEl.style.display = "block";
       bgArtImgEl.style.display = "none";
-      bgArtImgEl.removeAttribute("src");
       resetProgressColor();
     };
-    albumArtEl.src = currentArtUrl;
+    albumArtEl.src = url;
   }
 
-  function renderTrackContent(title, artist, albumArt) {
+  function renderTrackContent(title, artist, artworkResult) {
     titleTextEl.textContent = title;
     artistTextEl.textContent = artist;
     updateMarquee(titleBoxEl, titleTextEl);
     updateMarquee(artistBoxEl, artistTextEl);
-    updateArtwork(albumArt);
+    applyPreloadedArtwork(artworkResult);
+  }
+
+  function applyTimingSnapshot(snapshot) {
+    const now = performance.now();
+    const drift = isPlaying ? Math.max(0, now - snapshot.syncTime) : 0;
+    baseProgressMs = snapshot.prog + drift;
+    durationMs = snapshot.dur;
+    lastSyncTimestamp = now;
+
+    totalTimeEl.textContent = formatTime(durationMs);
+    setProgressDisplay(baseProgressMs, durationMs);
   }
 
   function getExitDelayMs() {
@@ -745,6 +844,71 @@
     return { prog, dur };
   }
 
+  async function runTrackTransition(trackKey, transitionId) {
+    const initialSnapshot = latestTrackSnapshot;
+    if (!initialSnapshot) return;
+
+    // 1. Wait in the background until the new album art is downloaded & decoded
+    const artworkResult = await preloadArtwork(
+      initialSnapshot.albumArt,
+      CONFIG.artLoadTimeoutMs
+    );
+
+    // Abort if another track change or stop happened while preloading
+    if (transitionId !== latestTransitionId || !lastShouldShow) return;
+
+    const snapshot = latestTrackSnapshot || initialSnapshot;
+    const wasVisible = widgetEl.classList.contains("visible");
+    const isTrackSwitch =
+      committedTrackKey !== "" &&
+      trackKey !== committedTrackKey &&
+      wasVisible &&
+      CONFIG.trackAnimation !== "none";
+
+    clearTimeout(switchTimeoutId);
+    clearTimeout(cleanupTimeoutId);
+
+    if (isTrackSwitch) {
+      const exitDelay = getExitDelayMs();
+      widgetEl.classList.remove("is-entering");
+
+      if (exitDelay > 0) {
+        widgetEl.classList.add("is-exiting");
+      }
+
+      switchTimeoutId = setTimeout(() => {
+        if (transitionId !== latestTransitionId || !lastShouldShow) return;
+
+        committedTrackKey = trackKey;
+        renderTrackContent(snapshot.title, snapshot.artist, artworkResult);
+        applyTimingSnapshot(snapshot);
+
+        widgetEl.classList.remove("is-exiting");
+        void widgetEl.offsetWidth;
+        widgetEl.classList.add("is-entering");
+        widgetEl.classList.add("visible");
+
+        cleanupTimeoutId = setTimeout(() => {
+          widgetEl.classList.remove("is-entering");
+        }, 550);
+      }, exitDelay);
+    } else {
+      committedTrackKey = trackKey;
+      renderTrackContent(snapshot.title, snapshot.artist, artworkResult);
+      applyTimingSnapshot(snapshot);
+      widgetEl.classList.add("visible");
+    }
+  }
+
+  async function refreshArtworkInBackground(newUrl) {
+    if (!newUrl || newUrl === pendingArtUrl) return;
+    pendingArtUrl = newUrl;
+    const artId = ++latestArtUpdateId;
+    const result = await preloadArtwork(newUrl, CONFIG.artLoadTimeoutMs);
+    if (artId !== latestArtUpdateId || !lastShouldShow) return;
+    applyPreloadedArtwork(result);
+  }
+
   function applySongData(data) {
     const status = data && typeof data.status === "string" ? data.status.toLowerCase() : "";
     const playing = status === "playing";
@@ -752,8 +916,8 @@
     const hasTrack = Boolean(data && (data.title || data.song));
     const shouldShow = playing || (CONFIG.showWhenPaused && paused && hasTrack);
 
-    const wasVisible = widgetEl.classList.contains("visible");
     isPlaying = playing;
+    lastShouldShow = shouldShow;
 
     notifyParent({
       type: "overlayStatus",
@@ -763,55 +927,53 @@
     });
 
     if (!shouldShow) {
-      widgetEl.classList.remove("visible");
+      latestTransitionId++;
+      latestArtUpdateId++;
+      pendingTrackKey = "";
+      committedTrackKey = "";
+      pendingArtUrl = "";
+      clearTimeout(switchTimeoutId);
+      clearTimeout(cleanupTimeoutId);
+      widgetEl.classList.remove("visible", "is-exiting", "is-entering");
       return;
     }
 
     const title = data.title || "Unknown Title";
     const artist = formatArtists(data.artist) || "Unknown Artist";
+    const albumArt = data.albumArt || "";
     const trackKey = `${data.song ?? ""}|${title}|${artist}`;
-    const isTrackSwitch =
-      currentTrackKey !== "" &&
-      trackKey !== currentTrackKey &&
-      wasVisible &&
-      CONFIG.trackAnimation !== "none";
+    const timing = normalizeTimingMs(data.progress, data.duration);
 
-    if (trackKey !== currentTrackKey) {
-      currentTrackKey = trackKey;
-      clearTimeout(switchTimeoutId);
-      clearTimeout(cleanupTimeoutId);
+    latestTrackSnapshot = {
+      title,
+      artist,
+      albumArt,
+      prog: timing.prog,
+      dur: timing.dur,
+      syncTime: performance.now(),
+    };
 
-      if (isTrackSwitch) {
-        const exitDelay = getExitDelayMs();
-        widgetEl.classList.remove("is-entering");
-
-        if (exitDelay > 0) {
-          widgetEl.classList.add("is-exiting");
-        }
-
-        switchTimeoutId = setTimeout(() => {
-          renderTrackContent(title, artist, data.albumArt);
-          widgetEl.classList.remove("is-exiting");
-          void widgetEl.offsetWidth;
-          widgetEl.classList.add("is-entering");
-
-          cleanupTimeoutId = setTimeout(() => {
-            widgetEl.classList.remove("is-entering");
-          }, 550);
-        }, exitDelay);
-      } else {
-        renderTrackContent(title, artist, data.albumArt);
-      }
+    // New track detected: preload cover art in background before transitioning
+    if (trackKey !== pendingTrackKey) {
+      pendingTrackKey = trackKey;
+      pendingArtUrl = albumArt;
+      const transitionId = ++latestTransitionId;
+      runTrackTransition(trackKey, transitionId);
+      return;
     }
 
-    const timing = normalizeTimingMs(data.progress, data.duration);
-    baseProgressMs = timing.prog;
-    durationMs = timing.dur;
-    lastSyncTimestamp = performance.now();
+    // Same track is still waiting for its initial cover preload: keep snapshot fresh
+    if (committedTrackKey !== trackKey) {
+      return;
+    }
 
-    totalTimeEl.textContent = formatTime(durationMs);
-    setProgressDisplay(baseProgressMs, durationMs);
+    // Same track already displayed: keep timing synced & update art if it arrived late
+    applyTimingSnapshot(latestTrackSnapshot);
     widgetEl.classList.add("visible");
+
+    if (albumArt && albumArt !== currentArtUrl) {
+      refreshArtworkInBackground(albumArt);
+    }
   }
 
   function renderProgressLoop(now) {
@@ -876,10 +1038,10 @@
       applySongData(data);
     } catch (err) {
       isPlaying = false;
+      lastShouldShow = false;
       widgetEl.classList.remove("visible");
       notifyParent({ type: "overlayStatus", connected: false });
 
-      // In configurator preview mode, stop after a single failed attempt until user retries
       if (CONFIG.previewMode && pollTimerId) {
         clearInterval(pollTimerId);
         pollTimerId = null;
