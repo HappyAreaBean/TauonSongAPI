@@ -427,6 +427,7 @@
     apiUrl: params.get("api") || "http://localhost:7000/get/status?format=json",
     pollIntervalMs: Number(params.get("poll")) || 1000,
     demoMode: params.get("demo") === "true",
+    previewMode: params.get("preview") === "true",
 
     // Visibility & Animation
     useAlbumArtBg: params.get("bgArt") === "true",
@@ -580,6 +581,13 @@
   let lastSyncTimestamp = performance.now();
   let switchTimeoutId = null;
   let cleanupTimeoutId = null;
+  let pollTimerId = null;
+
+  function notifyParent(payload) {
+    if (CONFIG.previewMode && window.parent && window.parent !== window) {
+      window.parent.postMessage(payload, "*");
+    }
+  }
 
   function formatTime(ms) {
     if (!Number.isFinite(ms) || ms < 0) return "0:00";
@@ -747,6 +755,13 @@
     const wasVisible = widgetEl.classList.contains("visible");
     isPlaying = playing;
 
+    notifyParent({
+      type: "overlayStatus",
+      connected: true,
+      playbackStatus: status || "unknown",
+      visible: shouldShow,
+    });
+
     if (!shouldShow) {
       widgetEl.classList.remove("visible");
       return;
@@ -862,6 +877,13 @@
     } catch (err) {
       isPlaying = false;
       widgetEl.classList.remove("visible");
+      notifyParent({ type: "overlayStatus", connected: false });
+
+      // In configurator preview mode, stop after a single failed attempt until user retries
+      if (CONFIG.previewMode && pollTimerId) {
+        clearInterval(pollTimerId);
+        pollTimerId = null;
+      }
     }
   }
 
@@ -879,7 +901,7 @@
 
   requestAnimationFrame(renderProgressLoop);
   pollApi();
-  setInterval(pollApi, CONFIG.pollIntervalMs);
+  pollTimerId = setInterval(pollApi, CONFIG.pollIntervalMs);
 </script>
 </body>
 </html>

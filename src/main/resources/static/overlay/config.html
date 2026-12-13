@@ -12,6 +12,7 @@
       --text: #f1f5f9;
       --muted: #94a3b8;
       --accent: #1db954;
+      --warn: #fbbf24;
       --danger: #f87171;
     }
 
@@ -141,8 +142,9 @@
       gap: 10px;
     }
 
-    .sub-group.hidden {
-      display: none;
+    .sub-group.hidden,
+    .hidden {
+      display: none !important;
     }
 
     .main {
@@ -169,12 +171,62 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 12px;
       font-size: 12.5px;
+    }
+
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: #262b36;
+      color: var(--muted);
+    }
+
+    .status-pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .status-pill.live {
+      background: rgba(29, 185, 84, 0.16);
+      color: #4ade80;
+    }
+
+    .status-pill.error {
+      background: rgba(248, 113, 113, 0.16);
+      color: var(--danger);
     }
 
     .toolbar-actions {
       display: flex;
       gap: 8px;
+      align-items: center;
+    }
+
+    .preview-banner {
+      background: rgba(251, 191, 36, 0.12);
+      border-bottom: 1px solid rgba(251, 191, 36, 0.25);
+      color: #fde68a;
+      padding: 7px 16px;
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
     }
 
     .preview-stage {
@@ -226,16 +278,23 @@
       font-size: 12.5px;
       border: none;
       border-radius: 7px;
-      padding: 8px 14px;
+      padding: 7px 13px;
       cursor: pointer;
       white-space: nowrap;
       transition: opacity 0.15s;
     }
 
     button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.secondary {
       background: #262b36;
       color: var(--text);
+      font-weight: 600;
+    }
+    button.retry-btn {
+      background: rgba(248, 113, 113, 0.2);
+      color: #fca5a5;
+      border: 1px solid rgba(248, 113, 113, 0.35);
       font-weight: 600;
     }
 
@@ -282,7 +341,11 @@
     <div class="section-title">Connection</div>
     <div class="field">
       <label>API Endpoint URL</label>
-      <input type="text" id="api" value="http://localhost:7000/get/status?format=json" />
+      <div class="inline-row">
+        <input type="text" id="api" value="http://localhost:7000/get/status?format=json" />
+        <button class="secondary" id="sidebarRetryBtn" type="button">Test</button>
+      </div>
+      <span id="connStatusMsg" class="status-msg"></span>
     </div>
     <div class="row-2">
       <div class="field">
@@ -485,14 +548,27 @@
 <main class="main">
   <div class="preview-card">
     <div class="preview-toolbar">
-      <span><strong>Live Preview</strong> (Demo Mode)</span>
+      <div class="toolbar-left">
+        <strong>Preview</strong>
+        <span id="statusPill" class="status-pill">
+            <span class="dot"></span>
+            <span id="statusPillText">Checking API...</span>
+          </span>
+        <button id="retryBtn" class="retry-btn hidden" type="button">Retry Connection</button>
+      </div>
       <div class="toolbar-actions">
-        <button class="secondary" id="testPauseBtn" type="button">Pause / Resume</button>
-        <button id="testSwitchBtn" type="button">Simulate New Song</button>
+        <button id="toggleModeBtn" class="secondary hidden" type="button">Switch to Demo</button>
+        <button id="testPauseBtn" class="secondary hidden" type="button">Pause / Resume</button>
+        <button id="testSwitchBtn" class="hidden" type="button">Simulate New Song</button>
       </div>
     </div>
+
+    <div id="previewBanner" class="preview-banner hidden">
+      <span id="previewBannerText"></span>
+    </div>
+
     <div class="preview-stage">
-      <iframe id="previewFrame" src="overlay.html?demo=true"></iframe>
+      <iframe id="previewFrame"></iframe>
     </div>
   </div>
 
@@ -552,6 +628,22 @@
   const importStatus = document.getElementById("importStatus");
   const bgArtCheckbox = document.getElementById("bgArt");
   const bgArtOptions = document.getElementById("bgArtOptions");
+
+  const statusPill = document.getElementById("statusPill");
+  const statusPillText = document.getElementById("statusPillText");
+  const retryBtn = document.getElementById("retryBtn");
+  const sidebarRetryBtn = document.getElementById("sidebarRetryBtn");
+  const connStatusMsg = document.getElementById("connStatusMsg");
+  const toggleModeBtn = document.getElementById("toggleModeBtn");
+  const testPauseBtn = document.getElementById("testPauseBtn");
+  const testSwitchBtn = document.getElementById("testSwitchBtn");
+  const previewBanner = document.getElementById("previewBanner");
+  const previewBannerText = document.getElementById("previewBannerText");
+
+  // Connection state: "checking" | "connected" | "failed"
+  let connectionState = "checking";
+  // When connected, user can still toggle between real endpoint ("live") and sample tracks ("demo")
+  let previewSourceMode = "demo";
 
   [
     ["titleColorPicker", "titleColor"],
@@ -613,6 +705,111 @@
     if (shadowOpt) shadowSelect.value = currentShadow;
   }
 
+  function updateConnectionUI() {
+    const isLive = connectionState === "connected" && previewSourceMode === "live";
+    const isDemo = !isLive;
+
+    // Demo simulation buttons only show when in Demo mode
+    testPauseBtn.classList.toggle("hidden", !isDemo);
+    testSwitchBtn.classList.toggle("hidden", !isDemo);
+
+    // Mode switch button shows when connected so user can toggle Live <-> Demo
+    toggleModeBtn.classList.toggle("hidden", connectionState !== "connected");
+    toggleModeBtn.textContent = isLive ? "Switch to Demo" : "Switch to Live API";
+
+    // Retry button shows only when connection failed
+    retryBtn.classList.toggle("hidden", connectionState !== "failed");
+
+    if (connectionState === "checking") {
+      statusPill.className = "status-pill";
+      statusPillText.textContent = "Checking API...";
+      connStatusMsg.className = "status-msg";
+      connStatusMsg.textContent = "Testing connection...";
+      sidebarRetryBtn.disabled = true;
+      previewBanner.classList.add("hidden");
+    } else if (connectionState === "connected") {
+      sidebarRetryBtn.disabled = false;
+      sidebarRetryBtn.textContent = "Test";
+      connStatusMsg.className = "status-msg ok";
+      connStatusMsg.textContent = "Connected to endpoint.";
+
+      if (isLive) {
+        statusPill.className = "status-pill live";
+        statusPillText.textContent = "Live API Connected";
+      } else {
+        statusPill.className = "status-pill";
+        statusPillText.textContent = "Demo Mode (API Ready)";
+        previewBanner.classList.add("hidden");
+      }
+    } else if (connectionState === "failed") {
+      sidebarRetryBtn.disabled = false;
+      sidebarRetryBtn.textContent = "Retry";
+      statusPill.className = "status-pill error";
+      statusPillText.textContent = "API Offline — Demo Mode";
+      connStatusMsg.className = "status-msg err";
+      connStatusMsg.textContent = "Could not reach endpoint. Click Retry to try again.";
+      previewBanner.classList.add("hidden");
+    }
+  }
+
+  // Attempts to reach the real endpoint ONCE per call (no auto-retry loop)
+  async function testEndpointOnce() {
+    const targetUrl = document.getElementById("api").value.trim() || DEFAULTS.api;
+    connectionState = "checking";
+    updateConnectionUI();
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+    try {
+      const res = await fetch(targetUrl, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // Verify response is valid JSON
+      await res.json();
+
+      connectionState = "connected";
+      previewSourceMode = "live";
+    } catch (err) {
+      clearTimeout(timeoutId);
+      connectionState = "failed";
+      previewSourceMode = "demo";
+    }
+
+    updateConnectionUI();
+    updateConfig();
+  }
+
+  // Listen to live status updates from overlay.html inside the preview iframe
+  window.addEventListener("message", (e) => {
+    const msg = e.data;
+    if (!msg || msg.type !== "overlayStatus") return;
+
+    if (!msg.connected && previewSourceMode === "live") {
+      connectionState = "failed";
+      previewSourceMode = "demo";
+      updateConnectionUI();
+      updateConfig();
+      return;
+    }
+
+    if (previewSourceMode === "live" && connectionState === "connected") {
+      if (!msg.visible) {
+        previewBanner.classList.remove("hidden");
+        previewBannerText.textContent =
+          msg.playbackStatus === "paused"
+            ? 'Player is paused — overlay is hidden (enable "Show When Paused" to display it).'
+            : "Player is currently stopped — start playing a track or click Switch to Demo to preview.";
+      } else {
+        previewBanner.classList.add("hidden");
+      }
+    }
+  });
+
   function resetToDefaults(skipUpdate = false) {
     for (const [key, defaultVal] of Object.entries(DEFAULTS)) {
       const el = document.getElementById(key);
@@ -650,7 +847,7 @@
     const searchParams = new URLSearchParams(queryString);
     const result = {};
     for (const [k, v] of searchParams.entries()) {
-      if (k === "demo") continue;
+      if (k === "demo" || k === "preview") continue;
       result[k] = v;
     }
     return result;
@@ -667,6 +864,7 @@
         imported.trackAnim = "none";
       }
 
+      const prevApi = document.getElementById("api").value;
       resetToDefaults(true);
 
       let appliedCount = 0;
@@ -691,6 +889,10 @@
       syncAuxiliaryControls();
       updateConfig();
 
+      if (document.getElementById("api").value !== prevApi) {
+        testEndpointOnce();
+      }
+
       importStatus.className = "status-msg ok";
       importStatus.textContent =
         appliedCount > 0
@@ -702,9 +904,14 @@
     }
   }
 
-  function buildQueryParams(includeDemo) {
+  function buildQueryParams(forPreview) {
     const params = new URLSearchParams();
-    if (includeDemo) params.set("demo", "true");
+    if (forPreview) {
+      params.set("preview", "true");
+      if (previewSourceMode === "demo") {
+        params.set("demo", "true");
+      }
+    }
 
     for (const [key, defaultVal] of Object.entries(DEFAULTS)) {
       const el = document.getElementById(key);
@@ -745,12 +952,28 @@
     const obsQuery = buildQueryParams(false);
     outputUrlEl.value = obsQuery ? `${baseOverlayUrl}?${obsQuery}` : baseOverlayUrl;
 
-    const demoQuery = buildQueryParams(true);
-    previewFrame.src = `${baseOverlayUrl}?${demoQuery}`;
+    const previewQuery = buildQueryParams(true);
+    previewFrame.src = `${baseOverlayUrl}?${previewQuery}`;
 
     const numericWidth = parseInt(document.getElementById("width").value, 10) || 420;
     obsSizeHint.innerHTML = `Recommended OBS Browser Source size: <strong>Width ${numericWidth + 50}</strong> × <strong>Height 150</strong>. Paste this URL into OBS (uncheck "Local file").`;
   }
+
+  // Retry & Mode toggle events
+  retryBtn.addEventListener("click", testEndpointOnce);
+  sidebarRetryBtn.addEventListener("click", testEndpointOnce);
+  document.getElementById("api").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      testEndpointOnce();
+    }
+  });
+
+  toggleModeBtn.addEventListener("click", () => {
+    previewSourceMode = previewSourceMode === "live" ? "demo" : "live";
+    updateConnectionUI();
+    updateConfig();
+  });
 
   importBtn.addEventListener("click", importConfiguration);
   importInput.addEventListener("keydown", (e) => {
@@ -797,9 +1020,11 @@
     importInput.value = "";
     importStatus.textContent = "";
     resetToDefaults(false);
+    testEndpointOnce();
   });
 
-  updateConfig();
+  // Test the real endpoint once on load
+  testEndpointOnce();
 </script>
 </body>
 </html>
