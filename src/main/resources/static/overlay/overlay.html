@@ -9,8 +9,10 @@
     :root {
       /* === Layout & Sizing === */
       --widget-width: 420px;
+      --widget-height: 100px;
       --widget-padding: 12px;
       --widget-gap: 14px;
+      --outer-padding: 0px;
       --art-size: 72px;
       --radius: 14px;
       --art-radius: 10px;
@@ -58,19 +60,30 @@
       padding: 0;
     }
 
-    body {
+    html, body {
+      width: 100%;
+      height: 100%;
       background: transparent;
-      font-family: var(--font-family);
       overflow: hidden;
-      padding: 24px;
+    }
+
+    body {
+      font-family: var(--font-family);
+      padding: var(--outer-padding);
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .widget {
       position: relative;
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       gap: var(--widget-gap);
       width: var(--widget-width);
+      height: var(--widget-height);
+      min-height: calc(var(--art-size) + var(--widget-padding) * 2 + var(--border-width) * 2);
       padding: var(--widget-padding);
       background: var(--bg-color);
       backdrop-filter: blur(var(--backdrop-blur));
@@ -161,42 +174,54 @@
       min-width: 0;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      justify-content: center;
+      gap: 2px;
     }
 
+    /* Locked line heights prevent vertical jumping across Latin / CJK fallback fonts */
     .marquee-box {
       width: 100%;
+      flex-shrink: 0;
       overflow: hidden;
       white-space: nowrap;
       position: relative;
       perspective: 420px;
+      display: flex;
+      align-items: center;
+    }
+
+    #titleBox {
+      height: calc(var(--title-size) * 1.4);
+    }
+
+    #artistBox {
+      height: calc(var(--artist-size) * 1.4);
     }
 
     .marquee-inner {
       width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
       transform-origin: center center;
-    }
-
-    .marquee-box.is-scrolling {
-      -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
-      mask-image: linear-gradient(90deg, transparent 0%, #000 5%, #000 95%, transparent 100%);
     }
 
     .marquee-text {
       display: inline-block;
+      flex-shrink: 0;
       white-space: nowrap;
+      line-height: 1.4;
       will-change: transform;
     }
 
     .marquee-box.is-scrolling .marquee-text {
-      padding-left: 6px;
       animation: scroll-bounce var(--scroll-duration, 10s) ease-in-out infinite;
     }
 
     @keyframes scroll-bounce {
-      0%, 18% { transform: translateX(0); }
+      0%, 18%  { transform: translateX(0); }
       50%, 68% { transform: translateX(var(--scroll-offset, 0px)); }
-      100% { transform: translateX(0); }
+      100%     { transform: translateX(0); }
     }
 
     .title {
@@ -220,10 +245,11 @@
     }
 
     .progress-section {
-      margin-top: 6px;
+      margin-top: 4px;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 3px;
+      flex-shrink: 0;
     }
 
     .progress-track {
@@ -246,6 +272,9 @@
     .time-row {
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      height: calc(var(--time-size) * 1.35);
+      line-height: 1;
       font-size: var(--time-size);
       font-variant-numeric: tabular-nums;
       color: var(--time-color);
@@ -497,7 +526,9 @@
 
   const CSS_VAR_PARAMS = {
     width: "--widget-width",
+    height: "--widget-height",
     padding: "--widget-padding",
+    outerPadding: "--outer-padding",
     artSize: "--art-size",
     radius: "--radius",
     artRadius: "--art-radius",
@@ -597,6 +628,15 @@
     }
   }
 
+  function reportOverlaySize() {
+    if (!CONFIG.previewMode) return;
+    notifyParent({
+      type: "overlaySize",
+      width: widgetEl.offsetWidth,
+      height: widgetEl.offsetHeight,
+    });
+  }
+
   function formatTime(ms) {
     if (!Number.isFinite(ms) || ms < 0) return "0:00";
     const totalSeconds = Math.floor(ms / 1000);
@@ -660,8 +700,8 @@
 
     requestAnimationFrame(() => {
       const overflow = textEl.scrollWidth - boxEl.clientWidth;
-      if (overflow > 4) {
-        const offset = -(overflow + 12);
+      if (overflow > 2) {
+        const offset = -(overflow + 1);
         const minSec = parseFloat(getComputedStyle(rootEl).getPropertyValue("--marquee-min-duration")) || 7;
         const duration = Math.max(minSec, Math.round(overflow / 18) + 5);
         textEl.style.setProperty("--scroll-offset", `${offset}px`);
@@ -675,6 +715,7 @@
     document.fonts.ready.then(() => {
       updateMarquee(titleBoxEl, titleTextEl);
       updateMarquee(artistBoxEl, artistTextEl);
+      reportOverlaySize();
     });
   }
 
@@ -744,7 +785,6 @@
     }
 
     if (result.status === "loaded") {
-      // Already decoded in browser cache — swaps synchronously on this paint frame
       albumArtEl.onload = null;
       albumArtEl.onerror = null;
       albumArtEl.src = url;
@@ -764,7 +804,6 @@
       return;
     }
 
-    // Timed out while still downloading: show placeholder until slow image finishes
     albumArtEl.style.display = "none";
     artPlaceholderEl.style.display = "block";
     bgArtImgEl.style.display = "none";
@@ -796,6 +835,7 @@
     updateMarquee(titleBoxEl, titleTextEl);
     updateMarquee(artistBoxEl, artistTextEl);
     applyPreloadedArtwork(artworkResult);
+    requestAnimationFrame(reportOverlaySize);
   }
 
   function applyTimingSnapshot(snapshot) {
@@ -848,13 +888,11 @@
     const initialSnapshot = latestTrackSnapshot;
     if (!initialSnapshot) return;
 
-    // 1. Wait in the background until the new album art is downloaded & decoded
     const artworkResult = await preloadArtwork(
       initialSnapshot.albumArt,
       CONFIG.artLoadTimeoutMs
     );
 
-    // Abort if another track change or stop happened while preloading
     if (transitionId !== latestTransitionId || !lastShouldShow) return;
 
     const snapshot = latestTrackSnapshot || initialSnapshot;
@@ -953,7 +991,6 @@
       syncTime: performance.now(),
     };
 
-    // New track detected: preload cover art in background before transitioning
     if (trackKey !== pendingTrackKey) {
       pendingTrackKey = trackKey;
       pendingArtUrl = albumArt;
@@ -962,12 +999,10 @@
       return;
     }
 
-    // Same track is still waiting for its initial cover preload: keep snapshot fresh
     if (committedTrackKey !== trackKey) {
       return;
     }
 
-    // Same track already displayed: keep timing synced & update art if it arrived late
     applyTimingSnapshot(latestTrackSnapshot);
     widgetEl.classList.add("visible");
 
@@ -1061,6 +1096,7 @@
     }
   });
 
+  requestAnimationFrame(reportOverlaySize);
   requestAnimationFrame(renderProgressLoop);
   pollApi();
   pollTimerId = setInterval(pollApi, CONFIG.pollIntervalMs);

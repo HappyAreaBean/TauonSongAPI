@@ -503,10 +503,21 @@
         <input type="text" id="width" value="420px" />
       </div>
       <div class="field">
+        <label>Widget Height</label>
+        <input type="text" id="height" value="100px" placeholder="100px or auto" />
+      </div>
+    </div>
+    <div class="row-2">
+      <div class="field">
         <label>Album Art Size</label>
         <input type="text" id="artSize" value="72px" />
       </div>
+      <div class="field">
+        <label>Outer Margin</label>
+        <input type="text" id="outerPadding" value="0px" />
+      </div>
     </div>
+    <span class="hint">Keep Outer Margin at <code>0px</code> for exact edge-to-edge sizing, or increase (e.g. <code>24px</code>) so drop shadows aren't clipped.</span>
     <div class="row-2">
       <div class="field">
         <label>Card Radius</label>
@@ -580,7 +591,7 @@
       <button id="copyBtn" type="button">Copy URL</button>
     </div>
     <p class="hint" id="obsSizeHint">
-      Recommended OBS Browser Source size: <strong>Width 470</strong> × <strong>Height 150</strong>.
+      Exact OBS Browser Source size: <strong>Width 420</strong> × <strong>Height 100</strong>.
       Paste this URL into OBS (uncheck "Local file").
     </p>
   </div>
@@ -610,7 +621,9 @@
     artistColor: "",
     progressColor: "",
     width: "420px",
+    height: "100px",
     artSize: "72px",
+    outerPadding: "0px",
     radius: "14px",
     blur: "14px",
     progressHeight: "5px",
@@ -640,10 +653,10 @@
   const previewBanner = document.getElementById("previewBanner");
   const previewBannerText = document.getElementById("previewBannerText");
 
-  // Connection state: "checking" | "connected" | "failed"
   let connectionState = "checking";
-  // When connected, user can still toggle between real endpoint ("live") and sample tracks ("demo")
   let previewSourceMode = "demo";
+  let measuredCardWidth = 420;
+  let measuredCardHeight = 100;
 
   [
     ["titleColorPicker", "titleColor"],
@@ -705,19 +718,40 @@
     if (shadowOpt) shadowSelect.value = currentShadow;
   }
 
+  function updateObsSizeHint() {
+    const padPx = Math.max(0, parseInt(document.getElementById("outerPadding").value, 10) || 0);
+    const artPx = parseInt(document.getElementById("artSize").value, 10) || 72;
+    const minSafeCardH = artPx + 26; // default 12px padding * 2 + 1px border * 2
+
+    const rawWidth = document.getElementById("width").value.trim();
+    const cardW = parseInt(rawWidth, 10) || measuredCardWidth || 420;
+
+    const rawHeight = document.getElementById("height").value.trim().toLowerCase();
+    const parsedH = (rawHeight && rawHeight !== "auto") ? parseInt(rawHeight, 10) : NaN;
+    const cardH = Number.isFinite(parsedH)
+      ? Math.max(parsedH, measuredCardHeight || minSafeCardH)
+      : (measuredCardHeight || minSafeCardH);
+
+    const obsW = cardW + padPx * 2;
+    const obsH = cardH + padPx * 2;
+
+    if (padPx === 0) {
+      obsSizeHint.innerHTML = `Exact OBS Browser Source size: <strong>Width ${obsW}</strong> × <strong>Height ${obsH}</strong> (fills the entire box with 0px margin). Paste this URL into OBS (uncheck "Local file").`;
+    } else {
+      obsSizeHint.innerHTML = `Exact OBS Browser Source size: <strong>Width ${obsW}</strong> × <strong>Height ${obsH}</strong> (includes ${padPx}px margin on each side for shadows). Paste this URL into OBS (uncheck "Local file").`;
+    }
+  }
+
   function updateConnectionUI() {
     const isLive = connectionState === "connected" && previewSourceMode === "live";
     const isDemo = !isLive;
 
-    // Demo simulation buttons only show when in Demo mode
     testPauseBtn.classList.toggle("hidden", !isDemo);
     testSwitchBtn.classList.toggle("hidden", !isDemo);
 
-    // Mode switch button shows when connected so user can toggle Live <-> Demo
     toggleModeBtn.classList.toggle("hidden", connectionState !== "connected");
     toggleModeBtn.textContent = isLive ? "Switch to Demo" : "Switch to Live API";
 
-    // Retry button shows only when connection failed
     retryBtn.classList.toggle("hidden", connectionState !== "failed");
 
     if (connectionState === "checking") {
@@ -752,7 +786,6 @@
     }
   }
 
-  // Attempts to reach the real endpoint ONCE per call (no auto-retry loop)
   async function testEndpointOnce() {
     const targetUrl = document.getElementById("api").value.trim() || DEFAULTS.api;
     connectionState = "checking";
@@ -769,7 +802,6 @@
       clearTimeout(timeoutId);
 
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      // Verify response is valid JSON
       await res.json();
 
       connectionState = "connected";
@@ -784,10 +816,18 @@
     updateConfig();
   }
 
-  // Listen to live status updates from overlay.html inside the preview iframe
   window.addEventListener("message", (e) => {
     const msg = e.data;
-    if (!msg || msg.type !== "overlayStatus") return;
+    if (!msg || typeof msg !== "object") return;
+
+    if (msg.type === "overlaySize") {
+      if (msg.width > 0) measuredCardWidth = msg.width;
+      if (msg.height > 0) measuredCardHeight = msg.height;
+      updateObsSizeHint();
+      return;
+    }
+
+    if (msg.type !== "overlayStatus") return;
 
     if (!msg.connected && previewSourceMode === "live") {
       connectionState = "failed";
@@ -955,11 +995,9 @@
     const previewQuery = buildQueryParams(true);
     previewFrame.src = `${baseOverlayUrl}?${previewQuery}`;
 
-    const numericWidth = parseInt(document.getElementById("width").value, 10) || 420;
-    obsSizeHint.innerHTML = `Recommended OBS Browser Source size: <strong>Width ${numericWidth + 50}</strong> × <strong>Height 150</strong>. Paste this URL into OBS (uncheck "Local file").`;
+    updateObsSizeHint();
   }
 
-  // Retry & Mode toggle events
   retryBtn.addEventListener("click", testEndpointOnce);
   sidebarRetryBtn.addEventListener("click", testEndpointOnce);
   document.getElementById("api").addEventListener("keydown", (e) => {
@@ -1023,7 +1061,6 @@
     testEndpointOnce();
   });
 
-  // Test the real endpoint once on load
   testEndpointOnce();
 </script>
 </body>
