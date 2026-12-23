@@ -53,6 +53,7 @@
       --track-change-duration: 0.5s;
       --marquee-min-duration: 7s;
       --marquee-gap: 48px;
+      --bounce-pause: 18%;
     }
 
     * {
@@ -251,15 +252,15 @@
     }
 
     @keyframes scroll-bounce {
-      0%, 18%  { transform: translateX(0); }
-      50%, 68% { transform: translateX(var(--scroll-offset, 0px)); }
-      100%     { transform: translateX(0); }
+      0%, var(--row-bounce-pause, var(--bounce-pause)) { transform: translateX(0); }
+      50%, calc(50% + var(--row-bounce-pause, var(--bounce-pause))) { transform: translateX(var(--scroll-offset, 0px)); }
+      100% { transform: translateX(0); }
     }
 
     @keyframes scroll-bounce-reverse {
-      0%, 18%  { transform: translateX(var(--scroll-offset, 0px)); }
-      50%, 68% { transform: translateX(0); }
-      100%     { transform: translateX(var(--scroll-offset, 0px)); }
+      0%, var(--row-bounce-pause, var(--bounce-pause)) { transform: translateX(var(--scroll-offset, 0px)); }
+      50%, calc(50% + var(--row-bounce-pause, var(--bounce-pause))) { transform: translateX(0); }
+      100% { transform: translateX(var(--scroll-offset, 0px)); }
     }
 
     @keyframes scroll-marquee-left {
@@ -521,10 +522,16 @@
     return Number.isFinite(n) && n >= 10 ? n : fallback;
   }
 
+  function parseBouncePause(val, fallback) {
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 && n <= 40 ? n : fallback;
+  }
+
   const baseScrollMode = normalizeScrollMode(params.get("scrollMode"), "bounce");
   const baseScrollDir = normalizeScrollDir(params.get("scrollDir"), "left");
   const baseMarqueeSpeed = parseSpeed(params.get("marqueeSpeed"), 38);
   const baseMarqueeGap = params.get("marqueeGap") || "48px";
+  const baseBouncePause = parseBouncePause(params.get("bouncePause"), 18);
 
   const CONFIG = {
     apiUrl: params.get("api") || "http://localhost:7000/get/status?format=json",
@@ -546,12 +553,14 @@
       dir: normalizeScrollDir(params.get("titleScrollDir"), baseScrollDir),
       speed: parseSpeed(params.get("titleMarqueeSpeed"), baseMarqueeSpeed),
       gap: params.get("titleMarqueeGap") || baseMarqueeGap,
+      bouncePause: parseBouncePause(params.get("titleBouncePause"), baseBouncePause),
     },
     artistScroll: {
       mode: normalizeScrollMode(params.get("artistScrollMode"), baseScrollMode),
       dir: normalizeScrollDir(params.get("artistScrollDir"), baseScrollDir),
       speed: parseSpeed(params.get("artistMarqueeSpeed"), baseMarqueeSpeed),
       gap: params.get("artistMarqueeGap") || baseMarqueeGap,
+      bouncePause: parseBouncePause(params.get("artistBouncePause"), baseBouncePause),
     },
 
     // Custom Fonts
@@ -640,6 +649,7 @@
     fadeDuration: "--fade-duration",
     trackChangeDuration: "--track-change-duration",
     marqueeGap: "--marquee-gap",
+    bouncePause: "--bounce-pause",
   };
 
   for (const [paramKey, cssVar] of Object.entries(CSS_VAR_PARAMS)) {
@@ -820,6 +830,7 @@
     const dir = rowCfg.dir === "right" ? "right" : "left";
 
     boxEl.style.setProperty("--row-marquee-gap", rowCfg.gap);
+    boxEl.style.setProperty("--row-bounce-pause", `${rowCfg.bouncePause}%`);
     const gapPx = parseFloat(rowCfg.gap) || 48;
     const minSec = parseFloat(getComputedStyle(rootEl).getPropertyValue("--marquee-min-duration")) || 7;
 
@@ -843,6 +854,7 @@
       prev.offset === nextOffset &&
       prev.duration === nextDuration &&
       prev.gap === rowCfg.gap &&
+      prev.bouncePause === rowCfg.bouncePause &&
       sameText;
 
     if (sameConfig && !forceReset) return;
@@ -853,6 +865,7 @@
       offset: nextOffset,
       duration: nextDuration,
       gap: rowCfg.gap,
+      bouncePause: rowCfg.bouncePause,
       text: textEl.textContent,
     });
 
