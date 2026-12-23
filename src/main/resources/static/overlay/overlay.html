@@ -47,11 +47,12 @@
       --accent-color: var(--default-accent);
       --color-transition: 0.6s;
 
-      /* === Animations === */
+      /* === Animations & Scrolling === */
       --fade-duration: 0.45s;
       --fade-offset-y: 12px;
       --track-change-duration: 0.5s;
       --marquee-min-duration: 7s;
+      --marquee-gap: 48px;
     }
 
     * {
@@ -181,6 +182,7 @@
     /* Locked line heights prevent vertical jumping across Latin / CJK fallback fonts */
     .marquee-box {
       width: 100%;
+      min-width: 0;
       flex-shrink: 0;
       overflow: hidden;
       white-space: nowrap;
@@ -200,10 +202,19 @@
 
     .marquee-inner {
       width: 100%;
+      min-width: 0;
       height: 100%;
       display: flex;
       align-items: center;
       transform-origin: center center;
+    }
+
+    .marquee-track {
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+      width: max-content;
+      will-change: transform;
     }
 
     .marquee-text {
@@ -211,17 +222,54 @@
       flex-shrink: 0;
       white-space: nowrap;
       line-height: 1.4;
-      will-change: transform;
     }
 
-    .marquee-box.is-scrolling .marquee-text {
+    .marquee-clone {
+      display: none;
+    }
+
+    /* Mode 1: Bounce (back & forth) */
+    .marquee-box.is-bounce .marquee-track {
       animation: scroll-bounce var(--scroll-duration, 10s) ease-in-out infinite;
+    }
+    .marquee-box.is-bounce.dir-right .marquee-track {
+      animation: scroll-bounce-reverse var(--scroll-duration, 10s) ease-in-out infinite;
+    }
+
+    /* Mode 2: Marquee / 跑馬燈 (continuous seamless loop) */
+    .marquee-box.is-marquee .marquee-clone {
+      display: inline-block;
+    }
+    .marquee-box.is-marquee .marquee-text {
+      margin-right: var(--row-marquee-gap, var(--marquee-gap));
+    }
+    .marquee-box.is-marquee .marquee-track {
+      animation: scroll-marquee-left var(--scroll-duration, 12s) linear infinite;
+    }
+    .marquee-box.is-marquee.dir-right .marquee-track {
+      animation: scroll-marquee-right var(--scroll-duration, 12s) linear infinite;
     }
 
     @keyframes scroll-bounce {
       0%, 18%  { transform: translateX(0); }
       50%, 68% { transform: translateX(var(--scroll-offset, 0px)); }
       100%     { transform: translateX(0); }
+    }
+
+    @keyframes scroll-bounce-reverse {
+      0%, 18%  { transform: translateX(var(--scroll-offset, 0px)); }
+      50%, 68% { transform: translateX(0); }
+      100%     { transform: translateX(var(--scroll-offset, 0px)); }
+    }
+
+    @keyframes scroll-marquee-left {
+      0%   { transform: translateX(0); }
+      100% { transform: translateX(-50%); }
+    }
+
+    @keyframes scroll-marquee-right {
+      0%   { transform: translateX(-50%); }
+      100% { transform: translateX(0); }
     }
 
     .title {
@@ -425,12 +473,18 @@
   <div class="info">
     <div id="titleBox" class="marquee-box">
       <div class="marquee-inner">
-        <span id="titleText" class="marquee-text title"></span>
+        <div id="titleTrack" class="marquee-track">
+          <span id="titleText" class="marquee-text title"></span>
+          <span id="titleTextClone" class="marquee-text title marquee-clone" aria-hidden="true"></span>
+        </div>
       </div>
     </div>
     <div id="artistBox" class="marquee-box">
       <div class="marquee-inner">
-        <span id="artistText" class="marquee-text artist"></span>
+        <div id="artistTrack" class="marquee-track">
+          <span id="artistText" class="marquee-text artist"></span>
+          <span id="artistTextClone" class="marquee-text artist marquee-clone" aria-hidden="true"></span>
+        </div>
       </div>
     </div>
 
@@ -452,6 +506,26 @@
   const legacyAnimFlag = params.get("animateTrackChange");
   const defaultAnim = legacyAnimFlag === "false" ? "none" : "unroll-info";
 
+  function normalizeScrollMode(val, fallback) {
+    if (val === "marquee" || val === "bounce" || val === "none") return val;
+    return fallback;
+  }
+
+  function normalizeScrollDir(val, fallback) {
+    if (val === "left" || val === "right") return val;
+    return fallback;
+  }
+
+  function parseSpeed(val, fallback) {
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 10 ? n : fallback;
+  }
+
+  const baseScrollMode = normalizeScrollMode(params.get("scrollMode"), "bounce");
+  const baseScrollDir = normalizeScrollDir(params.get("scrollDir"), "left");
+  const baseMarqueeSpeed = parseSpeed(params.get("marqueeSpeed"), 38);
+  const baseMarqueeGap = params.get("marqueeGap") || "48px";
+
   const CONFIG = {
     apiUrl: params.get("api") || "http://localhost:7000/get/status?format=json",
     pollIntervalMs: Number(params.get("poll")) || 1000,
@@ -465,6 +539,20 @@
     showTimestamps: params.get("showTime") !== "false",
     trackAnimation: params.get("trackAnim") || defaultAnim,
     artLoadTimeoutMs: Math.max(0, Number(params.get("artTimeout")) || 2000),
+
+    // Scroll config (per-row with fallback to shared defaults)
+    titleScroll: {
+      mode: normalizeScrollMode(params.get("titleScrollMode"), baseScrollMode),
+      dir: normalizeScrollDir(params.get("titleScrollDir"), baseScrollDir),
+      speed: parseSpeed(params.get("titleMarqueeSpeed"), baseMarqueeSpeed),
+      gap: params.get("titleMarqueeGap") || baseMarqueeGap,
+    },
+    artistScroll: {
+      mode: normalizeScrollMode(params.get("artistScrollMode"), baseScrollMode),
+      dir: normalizeScrollDir(params.get("artistScrollDir"), baseScrollDir),
+      speed: parseSpeed(params.get("artistMarqueeSpeed"), baseMarqueeSpeed),
+      gap: params.get("artistMarqueeGap") || baseMarqueeGap,
+    },
 
     // Custom Fonts
     fontFamily: params.get("font") || null,
@@ -489,9 +577,13 @@
   const albumArtEl = document.getElementById("albumArt");
   const artPlaceholderEl = document.getElementById("artPlaceholder");
   const titleBoxEl = document.getElementById("titleBox");
+  const titleTrackEl = document.getElementById("titleTrack");
   const titleTextEl = document.getElementById("titleText");
+  const titleTextCloneEl = document.getElementById("titleTextClone");
   const artistBoxEl = document.getElementById("artistBox");
+  const artistTrackEl = document.getElementById("artistTrack");
   const artistTextEl = document.getElementById("artistText");
+  const artistTextCloneEl = document.getElementById("artistTextClone");
   const progressSectionEl = document.getElementById("progressSection");
   const progressTrackEl = document.getElementById("progressTrack");
   const progressFillEl = document.getElementById("progressFill");
@@ -547,6 +639,7 @@
     progressBg: "--progress-bg",
     fadeDuration: "--fade-duration",
     trackChangeDuration: "--track-change-duration",
+    marqueeGap: "--marquee-gap",
   };
 
   for (const [paramKey, cssVar] of Object.entries(CSS_VAR_PARAMS)) {
@@ -598,7 +691,9 @@
   }
 
   applyTextPaint(titleTextEl, "--title-color", CONFIG.titleColor);
+  applyTextPaint(titleTextCloneEl, "--title-color", CONFIG.titleColor);
   applyTextPaint(artistTextEl, "--artist-color", CONFIG.artistColor);
+  applyTextPaint(artistTextCloneEl, "--artist-color", CONFIG.artistColor);
 
   if (CONFIG.progressColor) {
     CONFIG.dynamicProgressColor = false;
@@ -621,6 +716,8 @@
   let switchTimeoutId = null;
   let cleanupTimeoutId = null;
   let pollTimerId = null;
+
+  const marqueeStates = new WeakMap();
 
   function notifyParent(payload) {
     if (CONFIG.previewMode && window.parent && window.parent !== window) {
@@ -693,30 +790,132 @@
     rootEl.style.removeProperty("--accent-color");
   }
 
-  function updateMarquee(boxEl, textEl) {
-    boxEl.classList.remove("is-scrolling");
-    textEl.style.removeProperty("--scroll-offset");
-    textEl.style.removeProperty("--scroll-duration");
+  function measureTextWidth(textEl) {
+    let width = textEl.scrollWidth;
 
-    requestAnimationFrame(() => {
-      const overflow = textEl.scrollWidth - boxEl.clientWidth;
-      if (overflow > 2) {
-        const offset = -(overflow + 1);
-        const minSec = parseFloat(getComputedStyle(rootEl).getPropertyValue("--marquee-min-duration")) || 7;
-        const duration = Math.max(minSec, Math.round(overflow / 18) + 5);
-        textEl.style.setProperty("--scroll-offset", `${offset}px`);
-        textEl.style.setProperty("--scroll-duration", `${duration}s`);
-        boxEl.classList.add("is-scrolling");
+    const isTransforming =
+      widgetEl.classList.contains("is-entering") ||
+      widgetEl.classList.contains("is-exiting");
+
+    if (!isTransforming) {
+      const range = document.createRange();
+      range.selectNodeContents(textEl);
+      const rect = range.getBoundingClientRect();
+      if (rect.width > 0) {
+        width = Math.max(width, Math.ceil(rect.width));
       }
-    });
+    }
+
+    return width;
   }
 
-  if (document.fonts && document.fonts.ready) {
+  function updateMarquee(boxEl, trackEl, textEl, cloneEl, rowCfg, forceReset = false) {
+    const boxWidth = Math.floor(boxEl.getBoundingClientRect().width) || boxEl.clientWidth;
+    if (boxWidth <= 0) return;
+
+    const textWidth = measureTextWidth(textEl);
+    const overflow = textWidth - boxWidth;
+    const shouldScroll = overflow > 2 && rowCfg.mode !== "none";
+    const mode = shouldScroll ? rowCfg.mode : "none";
+    const dir = rowCfg.dir === "right" ? "right" : "left";
+
+    boxEl.style.setProperty("--row-marquee-gap", rowCfg.gap);
+    const gapPx = parseFloat(rowCfg.gap) || 48;
+    const minSec = parseFloat(getComputedStyle(rootEl).getPropertyValue("--marquee-min-duration")) || 7;
+
+    let nextOffset = 0;
+    let nextDuration = 0;
+
+    if (mode === "bounce") {
+      nextOffset = -(overflow + 6);
+      nextDuration = Math.max(minSec, Math.round(overflow / 18) + 5);
+    } else if (mode === "marquee") {
+      const loopDistance = textWidth + gapPx;
+      nextDuration = Math.max(4, Number((loopDistance / rowCfg.speed).toFixed(2)));
+    }
+
+    const prev = marqueeStates.get(boxEl);
+    const sameText = prev && prev.text === textEl.textContent;
+    const sameConfig =
+      prev &&
+      prev.mode === mode &&
+      prev.dir === dir &&
+      prev.offset === nextOffset &&
+      prev.duration === nextDuration &&
+      prev.gap === rowCfg.gap &&
+      sameText;
+
+    if (sameConfig && !forceReset) return;
+
+    marqueeStates.set(boxEl, {
+      mode,
+      dir,
+      offset: nextOffset,
+      duration: nextDuration,
+      gap: rowCfg.gap,
+      text: textEl.textContent,
+    });
+
+    if (mode === "none") {
+      boxEl.classList.remove("is-scrolling", "is-bounce", "is-marquee", "dir-right");
+      trackEl.style.removeProperty("--scroll-offset");
+      trackEl.style.removeProperty("--scroll-duration");
+      cloneEl.textContent = "";
+      return;
+    }
+
+    const shouldRestartAnim =
+      !prev || prev.mode !== mode || prev.dir !== dir || !sameText || forceReset;
+
+    if (mode === "marquee") {
+      cloneEl.textContent = textEl.textContent;
+      trackEl.style.removeProperty("--scroll-offset");
+      trackEl.style.setProperty("--scroll-duration", `${nextDuration}s`);
+      if (shouldRestartAnim) {
+        boxEl.classList.remove("is-bounce", "is-marquee", "dir-right");
+        void trackEl.offsetWidth;
+        boxEl.classList.add("is-scrolling", "is-marquee");
+        if (dir === "right") boxEl.classList.add("dir-right");
+      }
+    } else {
+      cloneEl.textContent = "";
+      trackEl.style.setProperty("--scroll-offset", `${nextOffset}px`);
+      trackEl.style.setProperty("--scroll-duration", `${nextDuration}s`);
+      if (shouldRestartAnim) {
+        boxEl.classList.remove("is-marquee", "is-bounce", "dir-right");
+        void trackEl.offsetWidth;
+        boxEl.classList.add("is-scrolling", "is-bounce");
+        if (dir === "right") boxEl.classList.add("dir-right");
+      }
+    }
+  }
+
+  function refreshAllMarquees(forceReset = false) {
+    updateMarquee(titleBoxEl, titleTrackEl, titleTextEl, titleTextCloneEl, CONFIG.titleScroll, forceReset);
+    updateMarquee(artistBoxEl, artistTrackEl, artistTextEl, artistTextCloneEl, CONFIG.artistScroll, forceReset);
+  }
+
+  if (document.fonts) {
     document.fonts.ready.then(() => {
-      updateMarquee(titleBoxEl, titleTextEl);
-      updateMarquee(artistBoxEl, artistTextEl);
+      refreshAllMarquees(false);
       reportOverlaySize();
     });
+    if (typeof document.fonts.addEventListener === "function") {
+      document.fonts.addEventListener("loadingdone", () => {
+        refreshAllMarquees(false);
+        reportOverlaySize();
+      });
+    }
+  }
+
+  if (typeof ResizeObserver !== "undefined") {
+    const textResizeObserver = new ResizeObserver(() => {
+      refreshAllMarquees(false);
+    });
+    textResizeObserver.observe(titleBoxEl);
+    textResizeObserver.observe(titleTextEl);
+    textResizeObserver.observe(artistBoxEl);
+    textResizeObserver.observe(artistTextEl);
   }
 
   // Offscreen image loader + pixel decode so cover art is ready before animating
@@ -832,10 +1031,17 @@
   function renderTrackContent(title, artist, artworkResult) {
     titleTextEl.textContent = title;
     artistTextEl.textContent = artist;
-    updateMarquee(titleBoxEl, titleTextEl);
-    updateMarquee(artistBoxEl, artistTextEl);
+    refreshAllMarquees(true);
     applyPreloadedArtwork(artworkResult);
-    requestAnimationFrame(reportOverlaySize);
+
+    requestAnimationFrame(() => {
+      refreshAllMarquees(false);
+      reportOverlaySize();
+    });
+
+    if (document.fonts) {
+      document.fonts.ready.then(() => refreshAllMarquees(false));
+    }
   }
 
   function applyTimingSnapshot(snapshot) {
@@ -928,6 +1134,7 @@
 
         cleanupTimeoutId = setTimeout(() => {
           widgetEl.classList.remove("is-entering");
+          refreshAllMarquees(false);
         }, 550);
       }, exitDelay);
     } else {
@@ -1028,7 +1235,7 @@
     {
       status: "playing",
       title: "Midnight City Overdrive (Extended Mix)",
-      artist: "Synthwave Collective; Neon Drift",
+      artist: "Synthwave Collective; Neon Drift; Starlight Express",
       album: "Afterhours",
       albumArt: makeDemoArt("#ff007f", "#7928ca"),
       song: "demo-1",
