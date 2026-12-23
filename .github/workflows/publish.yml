@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -31,12 +33,26 @@ jobs:
       - name: Build and Shadow JAR
         run: ./gradlew clean shadowJar
 
+      - name: Generate changelog with git-cliff
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --latest --strip header
+        env:
+          OUTPUT: RELEASE_NOTES.md
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Create GitHub Release and upload JAR
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           files: build/libs/*.jar
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
+
+      - name: Clean up generated release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: rm -f RELEASE_NOTES.md
 
       - name: Set lowercase GHCR image name
         id: image
@@ -73,4 +89,3 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-
