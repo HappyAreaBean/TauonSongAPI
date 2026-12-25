@@ -53,7 +53,6 @@
       --track-change-duration: 0.5s;
       --marquee-min-duration: 7s;
       --marquee-gap: 48px;
-      --bounce-pause: 18%;
     }
 
     * {
@@ -252,15 +251,15 @@
     }
 
     @keyframes scroll-bounce {
-      0%, var(--row-bounce-pause, var(--bounce-pause)) { transform: translateX(0); }
-      50%, calc(50% + var(--row-bounce-pause, var(--bounce-pause))) { transform: translateX(var(--scroll-offset, 0px)); }
-      100% { transform: translateX(0); }
+      0%, 18%  { transform: translateX(0); }
+      50%, 68% { transform: translateX(var(--scroll-offset, 0px)); }
+      100%     { transform: translateX(0); }
     }
 
     @keyframes scroll-bounce-reverse {
-      0%, var(--row-bounce-pause, var(--bounce-pause)) { transform: translateX(var(--scroll-offset, 0px)); }
-      50%, calc(50% + var(--row-bounce-pause, var(--bounce-pause))) { transform: translateX(0); }
-      100% { transform: translateX(var(--scroll-offset, 0px)); }
+      0%, 18%  { transform: translateX(var(--scroll-offset, 0px)); }
+      50%, 68% { transform: translateX(0); }
+      100%     { transform: translateX(var(--scroll-offset, 0px)); }
     }
 
     @keyframes scroll-marquee-left {
@@ -523,6 +522,7 @@
   }
 
   function parseBouncePause(val, fallback) {
+    if (val === null || String(val).trim() === "") return fallback;
     const n = Number(val);
     return Number.isFinite(n) && n >= 0 && n <= 40 ? n : fallback;
   }
@@ -579,6 +579,37 @@
 
     artistSeparator: params.get("separator") || ", ",
   };
+
+  function makeBounceKeyframes(name, pausePct, reverse) {
+    const p = Math.min(40, Math.max(0, Number(pausePct) || 0));
+    const startStop = p > 0 ? `0%, ${p}%` : "0%";
+    const midStop = p > 0 ? `50%, ${50 + p}%` : "50%";
+    const fromVal = reverse ? "var(--scroll-offset, 0px)" : "0";
+    const toVal = reverse ? "0" : "var(--scroll-offset, 0px)";
+    return `@keyframes ${name} {
+      ${startStop} { transform: translateX(${fromVal}); }
+      ${midStop} { transform: translateX(${toVal}); }
+      100% { transform: translateX(${fromVal}); }
+    }`;
+  }
+
+  function installBounceKeyframes() {
+    const styleEl = document.createElement("style");
+    styleEl.id = "dynamic-bounce-keyframes";
+    styleEl.textContent = [
+      makeBounceKeyframes("scroll-bounce-title", CONFIG.titleScroll.bouncePause, false),
+      makeBounceKeyframes("scroll-bounce-reverse-title", CONFIG.titleScroll.bouncePause, true),
+      makeBounceKeyframes("scroll-bounce-artist", CONFIG.artistScroll.bouncePause, false),
+      makeBounceKeyframes("scroll-bounce-reverse-artist", CONFIG.artistScroll.bouncePause, true),
+      "#titleBox.is-bounce .marquee-track { animation-name: scroll-bounce-title; }",
+      "#titleBox.is-bounce.dir-right .marquee-track { animation-name: scroll-bounce-reverse-title; }",
+      "#artistBox.is-bounce .marquee-track { animation-name: scroll-bounce-artist; }",
+      "#artistBox.is-bounce.dir-right .marquee-track { animation-name: scroll-bounce-reverse-artist; }",
+    ].join("\n");
+    document.head.appendChild(styleEl);
+  }
+
+  installBounceKeyframes();
 
   const rootEl = document.documentElement;
   const widgetEl = document.getElementById("widget");
@@ -649,7 +680,6 @@
     fadeDuration: "--fade-duration",
     trackChangeDuration: "--track-change-duration",
     marqueeGap: "--marquee-gap",
-    bouncePause: "--bounce-pause",
   };
 
   for (const [paramKey, cssVar] of Object.entries(CSS_VAR_PARAMS)) {
@@ -830,7 +860,6 @@
     const dir = rowCfg.dir === "right" ? "right" : "left";
 
     boxEl.style.setProperty("--row-marquee-gap", rowCfg.gap);
-    boxEl.style.setProperty("--row-bounce-pause", `${rowCfg.bouncePause}%`);
     const gapPx = parseFloat(rowCfg.gap) || 48;
     const minSec = parseFloat(getComputedStyle(rootEl).getPropertyValue("--marquee-min-duration")) || 7;
 

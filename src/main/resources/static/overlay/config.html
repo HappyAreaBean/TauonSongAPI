@@ -382,9 +382,9 @@
       </select>
     </div>
 
-    <div class="row-2">
+    <div id="sharedScrollOptions" class="row-2">
       <div class="field">
-        <label>Default Scroll Mode</label>
+        <label>Scroll Mode</label>
         <select id="scrollMode">
           <option value="bounce">Bounce</option>
           <option value="marquee">Marquee / 跑馬燈</option>
@@ -392,7 +392,7 @@
         </select>
       </div>
       <div class="field">
-        <label>Default Direction</label>
+        <label>Direction</label>
         <select id="scrollDir">
           <option value="left">Left ←</option>
           <option value="right">Right →</option>
@@ -423,17 +423,16 @@
     </div>
 
     <div class="toggle-row">
-      <label for="separateScrollToggle">Separate Title / Artist Overrides</label>
+      <label for="separateScrollToggle">Separate Title / Artist Scrolling</label>
       <input type="checkbox" id="separateScrollToggle" />
     </div>
 
     <div id="separateScrollOptions" class="sub-group hidden">
-      <div class="sub-label">Title Scroll Override</div>
+      <div class="sub-label">Title Scroll</div>
       <div class="row-2">
         <div class="field">
           <label>Mode</label>
           <select id="titleScrollMode">
-            <option value="">Use Default</option>
             <option value="bounce">Bounce</option>
             <option value="marquee">Marquee / 跑馬燈</option>
             <option value="none">None</option>
@@ -442,35 +441,33 @@
         <div class="field">
           <label>Direction</label>
           <select id="titleScrollDir">
-            <option value="">Use Default</option>
             <option value="left">Left ←</option>
             <option value="right">Right →</option>
           </select>
         </div>
       </div>
-      <div class="row-2">
+      <div id="titleMarqueeOptions" class="row-2 hidden">
         <div class="field">
-          <label>Gap</label>
-          <input type="text" id="titleMarqueeGap" placeholder="Use default" />
+          <label>Loop Gap</label>
+          <input type="text" id="titleMarqueeGap" placeholder="48px" />
         </div>
         <div class="field">
           <label>Speed (px/s)</label>
-          <input type="number" id="titleMarqueeSpeed" placeholder="Default" min="10" max="200" step="2" />
+          <input type="number" id="titleMarqueeSpeed" placeholder="38" min="10" max="200" step="2" />
         </div>
       </div>
-      <div class="row-2">
+      <div id="titleBounceOptions" class="row-2 hidden">
         <div class="field">
           <label>Bounce Pause (%)</label>
-          <input type="number" id="titleBouncePause" placeholder="Default" min="0" max="40" step="1" />
+          <input type="number" id="titleBouncePause" placeholder="18" min="0" max="40" step="1" />
         </div>
       </div>
 
-      <div class="sub-label" style="margin-top: 4px;">Artist Scroll Override</div>
+      <div class="sub-label" style="margin-top: 4px;">Artist Scroll</div>
       <div class="row-2">
         <div class="field">
           <label>Mode</label>
           <select id="artistScrollMode">
-            <option value="">Use Default</option>
             <option value="bounce">Bounce</option>
             <option value="marquee">Marquee / 跑馬燈</option>
             <option value="none">None</option>
@@ -479,26 +476,25 @@
         <div class="field">
           <label>Direction</label>
           <select id="artistScrollDir">
-            <option value="">Use Default</option>
             <option value="left">Left ←</option>
             <option value="right">Right →</option>
           </select>
         </div>
       </div>
-      <div class="row-2">
+      <div id="artistMarqueeOptions" class="row-2 hidden">
         <div class="field">
-          <label>Gap</label>
-          <input type="text" id="artistMarqueeGap" placeholder="Use default" />
+          <label>Loop Gap</label>
+          <input type="text" id="artistMarqueeGap" placeholder="48px" />
         </div>
         <div class="field">
           <label>Speed (px/s)</label>
-          <input type="number" id="artistMarqueeSpeed" placeholder="Default" min="10" max="200" step="2" />
+          <input type="number" id="artistMarqueeSpeed" placeholder="38" min="10" max="200" step="2" />
         </div>
       </div>
-      <div class="row-2">
+      <div id="artistBounceOptions" class="row-2 hidden">
         <div class="field">
           <label>Bounce Pause (%)</label>
-          <input type="number" id="artistBouncePause" placeholder="Default" min="0" max="40" step="1" />
+          <input type="number" id="artistBouncePause" placeholder="18" min="0" max="40" step="1" />
         </div>
       </div>
     </div>
@@ -728,6 +724,14 @@
 </main>
 
 <script>
+  const SHARED_SCROLL_KEYS = [
+    "scrollMode",
+    "scrollDir",
+    "marqueeGap",
+    "marqueeSpeed",
+    "bouncePause",
+  ];
+
   const OVERRIDE_KEYS = [
     "titleScrollMode",
     "titleScrollDir",
@@ -804,6 +808,13 @@
   const bounceOptions = document.getElementById("bounceOptions");
   const separateScrollToggle = document.getElementById("separateScrollToggle");
   const separateScrollOptions = document.getElementById("separateScrollOptions");
+  const sharedScrollOptions = document.getElementById("sharedScrollOptions");
+  const titleScrollModeSelect = document.getElementById("titleScrollMode");
+  const titleMarqueeOptions = document.getElementById("titleMarqueeOptions");
+  const titleBounceOptions = document.getElementById("titleBounceOptions");
+  const artistScrollModeSelect = document.getElementById("artistScrollMode");
+  const artistMarqueeOptions = document.getElementById("artistMarqueeOptions");
+  const artistBounceOptions = document.getElementById("artistBounceOptions");
 
   const statusPill = document.getElementById("statusPill");
   const statusPillText = document.getElementById("statusPillText");
@@ -858,7 +869,9 @@
   });
 
   separateScrollToggle.addEventListener("change", () => {
-    if (!separateScrollToggle.checked) {
+    if (separateScrollToggle.checked) {
+      copySharedScrollToSeparate(true);
+    } else {
       OVERRIDE_KEYS.forEach((k) => {
         const el = document.getElementById(k);
         if (el) el.value = "";
@@ -866,6 +879,28 @@
     }
     updateConfig();
   });
+
+  function copySharedScrollToSeparate(overwrite = false) {
+    const pairs = [
+      ["scrollMode", "titleScrollMode"],
+      ["scrollDir", "titleScrollDir"],
+      ["marqueeGap", "titleMarqueeGap"],
+      ["marqueeSpeed", "titleMarqueeSpeed"],
+      ["bouncePause", "titleBouncePause"],
+      ["scrollMode", "artistScrollMode"],
+      ["scrollDir", "artistScrollDir"],
+      ["marqueeGap", "artistMarqueeGap"],
+      ["marqueeSpeed", "artistMarqueeSpeed"],
+      ["bouncePause", "artistBouncePause"],
+    ];
+    pairs.forEach(([srcId, dstId]) => {
+      const srcEl = document.getElementById(srcId);
+      const dstEl = document.getElementById(dstId);
+      if (srcEl && dstEl && (overwrite || dstEl.value === "")) {
+        dstEl.value = srcEl.value;
+      }
+    });
+  }
 
   function hasAnyOverrideValue() {
     return OVERRIDE_KEYS.some((k) => {
@@ -875,10 +910,16 @@
   }
 
   function syncAuxiliaryControls() {
+    const isSeparate = separateScrollToggle.checked;
     bgArtOptions.classList.toggle("hidden", !bgArtCheckbox.checked);
-    marqueeOptions.classList.toggle("hidden", scrollModeSelect.value !== "marquee");
-    bounceOptions.classList.toggle("hidden", scrollModeSelect.value !== "bounce");
-    separateScrollOptions.classList.toggle("hidden", !separateScrollToggle.checked);
+    sharedScrollOptions.classList.toggle("hidden", isSeparate);
+    marqueeOptions.classList.toggle("hidden", isSeparate || scrollModeSelect.value !== "marquee");
+    bounceOptions.classList.toggle("hidden", isSeparate || scrollModeSelect.value !== "bounce");
+    separateScrollOptions.classList.toggle("hidden", !isSeparate);
+    titleMarqueeOptions.classList.toggle("hidden", !isSeparate || titleScrollModeSelect.value !== "marquee");
+    titleBounceOptions.classList.toggle("hidden", !isSeparate || titleScrollModeSelect.value !== "bounce");
+    artistMarqueeOptions.classList.toggle("hidden", !isSeparate || artistScrollModeSelect.value !== "marquee");
+    artistBounceOptions.classList.toggle("hidden", !isSeparate || artistScrollModeSelect.value !== "bounce");
 
     [
       ["titleColorPicker", "titleColor", "#ffffff"],
@@ -1107,6 +1148,9 @@
       }
 
       separateScrollToggle.checked = hasAnyOverrideValue();
+      if (separateScrollToggle.checked) {
+        copySharedScrollToSeparate(false);
+      }
 
       if (imported.progressColor && !("dynamicColor" in imported)) {
         document.getElementById("dynamicColor").checked = false;
@@ -1130,6 +1174,31 @@
     }
   }
 
+  function shouldExportKey(key) {
+    const isSeparate = separateScrollToggle.checked;
+    if (SHARED_SCROLL_KEYS.includes(key)) {
+      if (isSeparate) return false;
+      const mode = scrollModeSelect.value;
+      if (key === "scrollDir") return mode !== "none";
+      if (key === "marqueeGap" || key === "marqueeSpeed") return mode === "marquee";
+      if (key === "bouncePause") return mode === "bounce";
+      return true;
+    }
+    if (OVERRIDE_KEYS.includes(key)) {
+      if (!isSeparate) return false;
+      const tMode = titleScrollModeSelect.value;
+      const aMode = artistScrollModeSelect.value;
+      if (key === "titleScrollDir") return tMode !== "none";
+      if (key === "titleMarqueeGap" || key === "titleMarqueeSpeed") return tMode === "marquee";
+      if (key === "titleBouncePause") return tMode === "bounce";
+      if (key === "artistScrollDir") return aMode !== "none";
+      if (key === "artistMarqueeGap" || key === "artistMarqueeSpeed") return aMode === "marquee";
+      if (key === "artistBouncePause") return aMode === "bounce";
+      return true;
+    }
+    return true;
+  }
+
   function buildQueryParams(forPreview) {
     const params = new URLSearchParams();
     if (forPreview) {
@@ -1140,6 +1209,7 @@
     }
 
     for (const [key, defaultVal] of Object.entries(DEFAULTS)) {
+      if (!shouldExportKey(key)) continue;
       const el = document.getElementById(key);
       if (!el) continue;
 
@@ -1160,6 +1230,7 @@
   function buildJsonExport() {
     const obj = {};
     for (const [key, defaultVal] of Object.entries(DEFAULTS)) {
+      if (!shouldExportKey(key)) continue;
       const el = document.getElementById(key);
       if (!el) continue;
       if (el.type === "checkbox") {
