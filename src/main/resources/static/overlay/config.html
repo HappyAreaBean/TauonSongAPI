@@ -419,6 +419,10 @@
           <label>Bounce Pause (%)</label>
           <input type="number" id="bouncePause" value="18" min="0" max="40" step="1" />
         </div>
+        <div class="field">
+          <label>Speed (px/s)</label>
+          <input type="number" id="bounceSpeed" value="30" min="10" max="200" step="2" />
+        </div>
       </div>
     </div>
 
@@ -461,6 +465,10 @@
           <label>Bounce Pause (%)</label>
           <input type="number" id="titleBouncePause" placeholder="18" min="0" max="40" step="1" />
         </div>
+        <div class="field">
+          <label>Speed (px/s)</label>
+          <input type="number" id="titleBounceSpeed" placeholder="30" min="10" max="200" step="2" />
+        </div>
       </div>
 
       <div class="sub-label" style="margin-top: 4px;">Artist Scroll</div>
@@ -495,6 +503,10 @@
         <div class="field">
           <label>Bounce Pause (%)</label>
           <input type="number" id="artistBouncePause" placeholder="18" min="0" max="40" step="1" />
+        </div>
+        <div class="field">
+          <label>Speed (px/s)</label>
+          <input type="number" id="artistBounceSpeed" placeholder="30" min="10" max="200" step="2" />
         </div>
       </div>
     </div>
@@ -730,6 +742,7 @@
     "marqueeGap",
     "marqueeSpeed",
     "bouncePause",
+    "bounceSpeed",
   ];
 
   const OVERRIDE_KEYS = [
@@ -738,11 +751,13 @@
     "titleMarqueeGap",
     "titleMarqueeSpeed",
     "titleBouncePause",
+    "titleBounceSpeed",
     "artistScrollMode",
     "artistScrollDir",
     "artistMarqueeGap",
     "artistMarqueeSpeed",
     "artistBouncePause",
+    "artistBounceSpeed",
   ];
 
   const DEFAULTS = {
@@ -755,16 +770,19 @@
     marqueeGap: "48px",
     marqueeSpeed: "38",
     bouncePause: "18",
+    bounceSpeed: "30",
     titleScrollMode: "",
     titleScrollDir: "",
     titleMarqueeGap: "",
     titleMarqueeSpeed: "",
     titleBouncePause: "",
+    titleBounceSpeed: "",
     artistScrollMode: "",
     artistScrollDir: "",
     artistMarqueeGap: "",
     artistMarqueeSpeed: "",
     artistBouncePause: "",
+    artistBounceSpeed: "",
     showWhenPaused: false,
     showProgressBar: true,
     showTime: true,
@@ -887,11 +905,13 @@
       ["marqueeGap", "titleMarqueeGap"],
       ["marqueeSpeed", "titleMarqueeSpeed"],
       ["bouncePause", "titleBouncePause"],
+      ["bounceSpeed", "titleBounceSpeed"],
       ["scrollMode", "artistScrollMode"],
       ["scrollDir", "artistScrollDir"],
       ["marqueeGap", "artistMarqueeGap"],
       ["marqueeSpeed", "artistMarqueeSpeed"],
       ["bouncePause", "artistBouncePause"],
+      ["bounceSpeed", "artistBounceSpeed"],
     ];
     pairs.forEach(([srcId, dstId]) => {
       const srcEl = document.getElementById(srcId);
@@ -1181,7 +1201,7 @@
       const mode = scrollModeSelect.value;
       if (key === "scrollDir") return mode !== "none";
       if (key === "marqueeGap" || key === "marqueeSpeed") return mode === "marquee";
-      if (key === "bouncePause") return mode === "bounce";
+      if (key === "bouncePause" || key === "bounceSpeed") return mode === "bounce";
       return true;
     }
     if (OVERRIDE_KEYS.includes(key)) {
@@ -1190,10 +1210,10 @@
       const aMode = artistScrollModeSelect.value;
       if (key === "titleScrollDir") return tMode !== "none";
       if (key === "titleMarqueeGap" || key === "titleMarqueeSpeed") return tMode === "marquee";
-      if (key === "titleBouncePause") return tMode === "bounce";
+      if (key === "titleBouncePause" || key === "titleBounceSpeed") return tMode === "bounce";
       if (key === "artistScrollDir") return aMode !== "none";
       if (key === "artistMarqueeGap" || key === "artistMarqueeSpeed") return aMode === "marquee";
-      if (key === "artistBouncePause") return aMode === "bounce";
+      if (key === "artistBouncePause" || key === "artistBounceSpeed") return aMode === "bounce";
       return true;
     }
     return true;

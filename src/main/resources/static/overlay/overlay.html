@@ -532,6 +532,7 @@
   const baseMarqueeSpeed = parseSpeed(params.get("marqueeSpeed"), 38);
   const baseMarqueeGap = params.get("marqueeGap") || "48px";
   const baseBouncePause = parseBouncePause(params.get("bouncePause"), 18);
+  const baseBounceSpeed = parseSpeed(params.get("bounceSpeed"), 30);
 
   const CONFIG = {
     apiUrl: params.get("api") || "http://localhost:7000/get/status?format=json",
@@ -554,6 +555,7 @@
       speed: parseSpeed(params.get("titleMarqueeSpeed"), baseMarqueeSpeed),
       gap: params.get("titleMarqueeGap") || baseMarqueeGap,
       bouncePause: parseBouncePause(params.get("titleBouncePause"), baseBouncePause),
+      bounceSpeed: parseSpeed(params.get("titleBounceSpeed"), baseBounceSpeed),
     },
     artistScroll: {
       mode: normalizeScrollMode(params.get("artistScrollMode"), baseScrollMode),
@@ -561,6 +563,7 @@
       speed: parseSpeed(params.get("artistMarqueeSpeed"), baseMarqueeSpeed),
       gap: params.get("artistMarqueeGap") || baseMarqueeGap,
       bouncePause: parseBouncePause(params.get("artistBouncePause"), baseBouncePause),
+      bounceSpeed: parseSpeed(params.get("artistBounceSpeed"), baseBounceSpeed),
     },
 
     // Custom Fonts
@@ -867,8 +870,10 @@
     let nextDuration = 0;
 
     if (mode === "bounce") {
-      nextOffset = -(overflow + 6);
-      nextDuration = Math.max(minSec, Math.round(overflow / 18) + 5);
+      const travelDistance = overflow + 6;
+      const movingFraction = Math.max(0.2, (100 - 2 * rowCfg.bouncePause) / 100);
+      nextOffset = -travelDistance;
+      nextDuration = Math.max(1, Number((((2 * travelDistance) / rowCfg.bounceSpeed) / movingFraction).toFixed(2)));
     } else if (mode === "marquee") {
       const loopDistance = textWidth + gapPx;
       nextDuration = Math.max(4, Number((loopDistance / rowCfg.speed).toFixed(2)));
@@ -884,6 +889,7 @@
       prev.duration === nextDuration &&
       prev.gap === rowCfg.gap &&
       prev.bouncePause === rowCfg.bouncePause &&
+      prev.bounceSpeed === rowCfg.bounceSpeed &&
       sameText;
 
     if (sameConfig && !forceReset) return;
@@ -895,6 +901,7 @@
       duration: nextDuration,
       gap: rowCfg.gap,
       bouncePause: rowCfg.bouncePause,
+      bounceSpeed: rowCfg.bounceSpeed,
       text: textEl.textContent,
     });
 
